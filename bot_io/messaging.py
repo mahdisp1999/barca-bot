@@ -1,10 +1,13 @@
 """The only way messages leave the bot: every part is logged with its delivery result."""
 import asyncio
 import logging
-from typing import Optional
+from typing import Dict, Optional
+
 from telegram import Update
 from telegram.ext import ContextTypes
+
 from bot_io.access import user_fields
+from formatting import status
 from storage import sqlite as db
 
 logger = logging.getLogger(__name__)
@@ -79,20 +82,44 @@ async def send_tracked(
 
 async def broadcast_tracked(
     context: ContextTypes.DEFAULT_TYPE, chat_ids: list, text: str, *,
-    kind: str, command: str, parse_mode: Optional[str] = None,
-) -> int:
+    kind: str, command: str, match_uid: Optional[str] = None,
+    parse_mode: Optional[str] = None,
+) -> Dict[int, bool]:
     """همان متن را جداگانه به هر گیرنده می‌فرستد و هر ارسال را لاگ می‌کند.
-    خروجی: تعداد کسانی که پیام به آن‌ها رسیده."""
-    delivered = 0
+    خروجی: {user_id: موفق بود یا نه}. با این نتیجه می‌شود گزارش دقیق ساخت."""
+    results = {}
     for chat_id in chat_ids:
-        ok = await send_tracked(
+        results[chat_id] = await send_tracked(
             context, chat_id, text, kind=kind, command=command,
-            user_id=chat_id, parse_mode=parse_mode,
+            user_id=chat_id, match_uid=match_uid, parse_mode=parse_mode,
         )
-        if ok:
-            delivered += 1
         await asyncio.sleep(0.05)  # کمی مکث تا از محدودیت تلگرام رد نشویم
-    return delivered
+    return results
+
+
+def delivery_text(title: str, results: Dict[int, bool]) -> str:
+    """متن گزارش ارسال گروهی: چه کسانی موفق بودند و چه کسانی نه (با نام و username)."""
+    # نام‌ها از جدول users خوانده می‌شوند؛ کسی که آنجا نیست با شناسه‌اش نشان داده می‌شود
+    labels = {}
+    for row in db.top_users(10_000):
+        name = row["first_name"] or ""
+        if row["username"]:
+            name = f"{name} (@{row['username']})".strip()
+        labels[row["user_id"]] = name or str(row["user_id"])
+    return status.delivery_report(title, results, labels)
+
+
+async def report_delivery(
+    context: ContextTypes.DEFAULT_TYPE, admin_id: Optional[int],
+    title: str, results: Dict[int, bool],
+) -> None:
+    """گزارش ارسال گروهی را بلافاصله برای ادمین می‌فرستد."""
+    if not admin_id or not results:
+        return
+    await send_tracked(
+        context, admin_id, delivery_text(title, results), kind="system",
+        command="delivery_report", user_id=admin_id, parse_mode="HTML",
+    )
 
 
 async def reply_tracked(

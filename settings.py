@@ -95,10 +95,10 @@ REMINDER_MINUTES = sorted({m for m in _int_list("REMINDER_MINUTES") if m > 0}) o
 )
 REMINDER_GRACE_MIN = 3  # a reminder may be at most this many minutes late
 # اگر بازی بعدی این‌قدر دقیقه یا کمتر دیگر باشد، «نتیجه‌ی آخرین بازی» در یادآوری و وضعیت خودکار نشان داده نمی‌شود
-HIDE_LAST_RESULT_WITHIN_MIN = 240
+HIDE_LAST_RESULT_WITHIN_MIN = 390
 # از این ساعت به بعد بازی «شبانه» حساب می‌شود و برچسب «امشب / فرداشب» می‌گیرد
 NIGHT_FROM = time(18, 30)
-REMINDER_CHECK_INTERVAL = 60  # seconds; cache-only, costs no API quota
+REMINDER_CHECK_INTERVAL = 60  # seconds; cache-only (plus one verify fetch per reminder)
 RESULT_CHECK_INTERVAL = 600  # seconds; may call the API
 RESULT_CHECK_AFTER_MIN = 90  # start looking for a result this long after kick-off
 RESULT_GIVE_UP_AFTER_H = 6  # postponed/abandoned matches are dropped after this
@@ -119,13 +119,3 @@ ALERT_RETENTION_DAYS = 30
 # فقط برای مهاجرت یک‌باره از نسخه‌ی قبل؛ بعد از اولین اجرا دیگر خوانده نمی‌شوند
 LEGACY_DB_PATH = ROOT_DIR / "usage.db"
 LEGACY_STATE_FILE = ROOT_DIR / "bot_state.json"
-
-# ---------- ICS calendar ----------
-# آدرس فایل ICS باشگاه بارسلونا (یا هر منبع دلخواه دیگر).
-# مثال: "https://www.fcbarcelona.com/calendar.ics"
-ICS_URL = os.getenv("ICS_URL", "").strip()
-# مسیر ذخیرهٔ فایل ICS دانلودشده روی دیسک؛ نسبی از ROOT_DIR یا مطلق.
-ICS_PATH = _path("ICS_PATH", "barcelona.ics")
-# فاصلهٔ زمانی بین دو دانلود متوالی فایل ICS، بر حسب ثانیه.
-# پیشنهاد: 6 * 3600 (هر ۶ ساعت) یا 12 * 3600 (هر ۱۲ ساعت) برای مصرف کم.
-ICS_DOWNLOAD_INTERVAL = _int("ICS_DOWNLOAD_INTERVAL", 6 * 3600)

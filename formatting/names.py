@@ -32,7 +32,7 @@ TEAMS_FA = {
     "girona": "ژیرونا",
     "osasuna": "اوساسونا",
     "getafe": "ختافه",
-    "celta vigo": "سلتا ویگو",
+    "celta vigo": "سلتاویگو",
     "rayo vallecano": "رایو وایه‌کانو",
     "mallorca": "مایورکا",
     "espanyol": "اسپانیول",

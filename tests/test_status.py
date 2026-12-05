@@ -29,10 +29,25 @@ def test_html_is_escaped(make_event):
     assert "<script>" not in text and "A<b>" not in text
 
 
-def test_missing_data_does_not_crash(make_event):
-    text = status.next_block(make_event(stadium="", city="", country="", competition=""), NOW)
-    assert "نامشخص" in text
+def test_missing_stadium_does_not_crash(make_event):
+    text = status.next_block(make_event(stadium="", city="", country=""), NOW)
+    assert "نامشخص" not in text
     assert status.status_message(None, None, NOW).startswith("📅")
+
+
+def test_result_no_stadium_when_unavailable(make_event):
+    ev = make_event(is_home=True, stadium="", city="", country="",
+                    goals_for=2, goals_against=0, status="finished",
+                    local_dt=datetime(2026, 9, 26, 22, 0))
+    text = status.result_block(ev, NOW)
+    assert "نامشخص" not in text
+    # no venue line when stadium/city are unavailable
+    assert "ورزشگاه" not in text
+    # populated venue is still shown
+    home = make_event(is_home=True, stadium="Spotify Camp Nou", city="Barcelona",
+                       country="Spain", goals_for=1, goals_against=0, status="finished",
+                       local_dt=datetime(2026, 9, 26, 22, 0))
+    assert "در ورزشگاه خانگی Spotify Camp Nou" in status.result_block(home, NOW)
 
 
 def test_reminder_label(make_event):

@@ -20,7 +20,6 @@ import threading
 import time
 from datetime import datetime, timezone
 from typing import Optional
-from providers import ics as ics_fallback
 
 import httpx
 
@@ -241,9 +240,6 @@ def _events(kind: str, force: bool = False) -> list:
     with _locks[kind]:
         if force or time.time() - _cache[kind]["at"] >= _ttl(kind):
             _load(kind)  # خطا؟ داده‌ی قبلی نگه داشته می‌شود
-        if not _cache[kind]["events"]:
-            # پلن B: API برای این لیست هیچ داده‌ای ندارد
-            return ics_fallback.fallback(kind)
         return list(_cache[kind]["events"])
 
 

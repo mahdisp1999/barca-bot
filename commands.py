@@ -15,7 +15,7 @@ from telegram.ext import CommandHandler, ContextTypes
 
 import settings
 from bot_io.access import DENY_TEXT, authorize, can_use, recipients
-from bot_io.messaging import broadcast_tracked, reply_tracked
+from bot_io.messaging import broadcast_tracked, delivery_text, reply_tracked
 from formatting import fmt, status
 from services import matches, reports
 
@@ -58,7 +58,8 @@ async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def cmd_broadcast_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """فقط ادمین (جدول COMMANDS این را کنترل می‌کند).
-    همان متن /status را همان لحظه برای همه‌ی کاربران مجاز می‌فرستد."""
+    همان متن /status را همان لحظه برای همه‌ی کاربران مجاز می‌فرستد
+    و بلافاصله گزارش دقیق (موفق و ناموفق، با نام) را به ادمین نشان می‌دهد."""
     users = recipients()
     if not users:  # هیچ گیرنده‌ای تعریف نشده
         await reply_tracked(
@@ -77,13 +78,12 @@ async def cmd_broadcast_status(update: Update, context: ContextTypes.DEFAULT_TYP
         night_from=settings.NIGHT_FROM,
     )
 
-    delivered = await broadcast_tracked(
+    results = await broadcast_tracked(
         context, users, text, kind="status", command="broadcast_status", parse_mode="HTML",
     )
     await reply_tracked(
-        update, context,
-        f"✅ برای {fmt.fa_digits(delivered)} از {fmt.fa_digits(len(users))} کاربر ارسال شد.",
-        command="broadcast_status",
+        update, context, delivery_text("گزارش ارسال وضعیت", results),
+        command="broadcast_status", parse_mode="HTML",
     )
 
 
@@ -120,7 +120,7 @@ class Command:
 
 COMMANDS: List[Command] = [
     Command("start", "شروع", cmd_start),
-    Command("sync", "به‌روزرسانی اطلاعات بازی‌ها", cmd_sync, admin_only=True),
+    Command("sync", "به‌روزرسانی اطلاعات بازی‌ها (فقط ادمین)", cmd_sync, admin_only=True),
     Command("status", "وضعیت: آخرین نتیجه و بازی بعدی", cmd_status),
     Command("broadcast_status", "ارسال وضعیت به همه‌ی کاربران مجاز (فقط ادمین)",
             cmd_broadcast_status, admin_only=True),

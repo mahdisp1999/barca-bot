@@ -9,31 +9,39 @@ match line gets a day word such as «فرداشب». The caller passes it in, be
 this layer must not import settings."""
 import html
 from datetime import datetime, time
-from typing import Optional
+from typing import Dict, Optional
 
 from formatting import fmt, names
 
 esc = html.escape
 
+# کمتر از این تعداد دقیقه تا شروع، پیام «بازی بعدی» حالت هیجانی و کوتاه می‌گیرد.
+# این یک ثابت نمایشی است؛ چون این لایه `settings` را import نمی‌کند، اینجا تعریف شده.
+NEAR_MATCH_MIN = 390
+
 
 def _outcome(gf: int, ga: int, team: str) -> tuple:
-    """(icon, sentence) that depends on the result."""
+    """Return an appropriate icon and natural match-result sentence."""
     diff = gf - ga
+
     if diff > 0:
-        if diff >= 3:
-            return "✅", f"{team} با یک پیروزی پرگل حریف را شکست داد"
-        if diff == 2:
-            return "✅", f"{team} با دو گل اختلاف حریف را شکست داد"
-        return "✅", f"{team} با اختلاف یک گل پیروز شد"
+        sentence = (
+            f"{team} با اختلاف {fmt.fa_digits(diff)} گل "
+            "حریفش رو شکست داد."
+        )
+        return "✅", sentence
+
+    if diff == 0 and gf == 0:
+        return "🤝", "این دیدار بدون ردوبدل شدن گل به پایان رسید."
+
     if diff == 0:
-        if gf == 0:
-            return "🤝", "بازی با تساوی بدون گل تمام شد"
-        return "🤝", "بازی با تساوی تمام شد"
+        return "🤝", "این دیدار با نتیجه مساوی به پایان رسید."
+
     if diff <= -3:
-        return "❌", f"{team} شکست سنگینی خورد"
-    if diff == -1:
-        return "❌", f"{team} با اختلاف یک گل شکست خورد"
-    return "❌", f"{team} شکست خورد"
+        return "❌", f"{team} با اختلاف {fmt.fa_digits(abs(diff))} گل شکست خورد."
+
+    return "❌", f"{team} این دیدار رو با شکست به پایان رسوند."
+
 
 
 def _days_ago(kickoff: datetime, now: datetime) -> str:
@@ -46,9 +54,13 @@ def _days_ago(kickoff: datetime, now: datetime) -> str:
 
 
 def _stadium_line(ev: dict) -> str:
+    """Stadium line, or empty string when the venue is unknown.
+
+    Returns nothing (not even «نامشخص») when the stadium is unavailable, so the
+    caller can simply skip the line rather than print a placeholder."""
     stadium = ev.get("stadium") or ""
     if not stadium:
-        return "نامشخص"
+        return ""
     city, country = ev.get("city") or "", ev.get("country") or ""
     text = esc(stadium)
     if city and country:
@@ -58,30 +70,84 @@ def _stadium_line(ev: dict) -> str:
     return text
 
 
-def result_block(ev: dict, now: datetime, title: str = "نتیجه آخرین بازی") -> str:
+def _short_remaining(diff) -> str:
+    """«۲ ساعت و ۱۵ دقیقه» (بدون «دیگر»)، برای خط شمارش معکوس حالت هیجانی."""
+    total = max(int(diff.total_seconds() // 60), 0)
+    hours, minutes = divmod(total, 60)
+    if hours and minutes:
+        return f"{fmt.fa_digits(hours)} ساعت و {fmt.fa_digits(minutes)} دقیقه"
+    if hours:
+        return f"{fmt.fa_digits(hours)} ساعت"
+    return f"{fmt.fa_digits(minutes)} دقیقه"
+
+
+def result_block(ev: dict, now: datetime,
+                 title: str = "نتیجه آخرین بازی") -> str:
     team = names.team_fa(ev["team"]) or ev["team"]
     team_short = names.team_fa(ev["team"], short=True) or team
     opponent = names.team_fa(ev["opponent"]) or ev["opponent"]
     gf, ga = ev["goals_for"], ev["goals_against"]
+
     icon, outcome = _outcome(gf, ga, team_short)
 
-    stadium = esc(ev["stadium"]) if ev.get("stadium") else ""
+    venue = _stadium_line(ev)
     if ev["is_home"]:
-        where = f"در ورزشگاه خانگی {stadium}" if stadium else "در ورزشگاه خانگی"
+        where = f"ورزشگاه خانگی: {venue}" if venue else "ورزشگاه خانگی"
     else:
-        where = f"در زمین حریف ({stadium})" if stadium else "در زمین حریف"
+        where = f"زمین حریف: {venue}" if venue else "زمین حریف"
 
     date_fa = fmt.jalali_date_str(ev["local_dt"].date())
+
     return "\n".join([
-        f"⚽️ <b>{title}:</b>",
-        f"{icon} {esc(team)} {fmt.fa_digits(gf)} - {fmt.fa_digits(ga)} {esc(opponent)} "
-        f"({date_fa} - {_days_ago(ev['local_dt'], now)})",
-        f"🏟️ این بازی {where} انجام شد و {esc(outcome)}.",
+        f"⚽️ <b>{title}</b>",
+        f"{icon} <b>{esc(team)}</b> "
+        f"{fmt.fa_digits(gf)} - {fmt.fa_digits(ga)} "
+        f"<b>{esc(opponent)}</b>",
+        f"📅 {date_fa} | {_days_ago(ev['local_dt'], now)}",
+        f"🏟️ محل برگزاری: {where}",
         f"🏆 رقابت: {esc(names.competition_fa(ev['competition']))}",
+        f"📊 {esc(outcome)}",
     ])
 
 
+
+def _near_title(local: datetime, now: datetime, night_from: Optional[time],
+                minutes: float) -> str:
+    """عنوان حالت هیجانی: «امشب بارسا میدون داره!» یا، اگر کمتر از یک ساعت مانده، شمارش معکوس."""
+    if minutes < 60:
+        left = fmt.fa_digits(max(round(minutes), 1))
+        return f"🚨 <b>فقط {left} دقیقه‌ی دیگه بازی بارسا شروع میشه!</b>"
+    # برچسب مثل «امشب» یا «فردا - ۰۰:۳۰ بامداد، امشب»؛ کلمه‌ی آخر را برمی‌داریم
+    label = fmt.day_label(local, now, night_from) if night_from else ""
+    word = label.split("، ")[-1] if label else ""
+    if not word:
+        return "🔥 <b>بازیکنای بارسا به‌زودی وارد زمین میشن!</b>"
+    return f"🔥 <b>{word} بارسا به میدان می‌رود!</b>"
+
+
+def _near_next_block(ev: dict, now: datetime, night_from: Optional[time],
+                     minutes: float) -> str:
+    """پیام کوتاه و هیجانی وقتی کمتر از NEAR_MATCH_MIN دقیقه تا شروع مانده."""
+    opponent = names.team_fa(ev["opponent"]) or ev["opponent"]
+    place = "در خانه" if ev["is_home"] else "خارج از خانه"
+    clock = fmt.fa_digits(f"{ev['local_dt']:%H:%M}")
+    lines = [
+        _near_title(ev["local_dt"], now, night_from, minutes),
+        "",
+        f"🆚 {esc(opponent)} | {place}",
+        f"🏆 {esc(names.competition_fa(ev['competition']))}",
+        f"⏰ ساعت {clock} به وقت ایران",
+    ]
+    if minutes >= 60:
+        lines.append(f"⏳ {_short_remaining(ev['local_dt'] - now)} تا سوت شروع")
+    return "\n".join(lines)
+
+
 def next_block(ev: dict, now: datetime, night_from: Optional[time] = None) -> str:
+    minutes = (ev["local_dt"] - now).total_seconds() / 60
+    if 0 <= minutes <= NEAR_MATCH_MIN:
+        return _near_next_block(ev, now, night_from, minutes)
+
     fa = names.team_fa(ev["opponent"])
     opponent = f"{esc(fa)} ({esc(ev['opponent'])})" if fa else esc(ev["opponent"])
     side = "بازی خانگی (Home)" if ev["is_home"] else "بازی در خانه حریف (Away)"
@@ -150,3 +216,25 @@ def reminder_message(
         f"{_reminder_label(minutes)}\n\n"
         f"{status_message(last, nxt, now, hide_last_within_min, night_from)}"
     )
+
+
+def delivery_report(title: str, results: Dict[int, bool], labels: Dict[int, str]) -> str:
+    """گزارش ارسال گروهی: موفق‌ها و ناموفق‌ها، با نام یا username هر کاربر."""
+    ok = [uid for uid, good in results.items() if good]
+    bad = [uid for uid, good in results.items() if not good]
+
+    def block(ids: list) -> str:
+        if not ids:
+            return "—"
+        return "\n".join(f"• {esc(labels.get(uid, str(uid)))}" for uid in ids)
+
+    return "\n".join([
+        f"📬 <b>{esc(title)}</b>",
+        f"برای {fmt.fa_digits(len(ok))} از {fmt.fa_digits(len(results))} کاربر ارسال شد.",
+        "",
+        f"✅ <b>موفق ({fmt.fa_digits(len(ok))}):</b>",
+        block(ok),
+        "",
+        f"❌ <b>ناموفق ({fmt.fa_digits(len(bad))}):</b>",
+        block(bad),
+    ])

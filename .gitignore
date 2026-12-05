@@ -22,3 +22,6 @@ __pycache__/
 
 # VSCode Settings
 .vscode/
+.github/copilot-instructions.md
+graphify-out/GRAPH_TREE.html
+graphify-out/cache/stat-index.json

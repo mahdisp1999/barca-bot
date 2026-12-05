@@ -2,23 +2,25 @@
 
 Every automatic message goes to EVERY recipient (ALLOWED_USERS + admin), and
 each user is tracked separately in the database, so nobody gets a message twice
-and one failed delivery never blocks the others.
+and one failed delivery never blocks the others. After every group send the
+admin gets a delivery report (who got it, who did not).
 
 Three jobs:
   daily_sync       once a day. Fresh match list.
-  check_reminders  every minute. Reads the cached match list only (no API quota).
+  check_reminders  every minute. Reads the cached match list; one fresh check
+                   right before a reminder is actually sent.
   check_results    every 10 minutes. Result messages + the automatic status.
 """
 import asyncio
 import logging
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 from telegram.ext import ContextTypes
 
 import settings
 from bot_io.access import recipients
-from bot_io.messaging import send_tracked
+from bot_io.messaging import broadcast_tracked, report_delivery
 from formatting import status
 from services import matches, tracking
 from services import state as state_store
@@ -34,21 +36,6 @@ _auto_attempt: Dict[int, datetime] = {}
 def _kickoff_key(ev: dict) -> str:
     """Part of the de-dup key: if the kick-off time changes, reminders fire again."""
     return ev["local_dt"].isoformat(timespec="minutes")
-
-
-async def _broadcast(
-    context: ContextTypes.DEFAULT_TYPE, users: List[int], text: str, *,
-    kind: str, command: str, match_uid: Optional[str] = None,
-) -> Dict[int, bool]:
-    """Send the same text to each user separately; returns {user_id: delivered}."""
-    out = {}
-    for uid in users:
-        out[uid] = await send_tracked(
-            context, uid, text, kind=kind, command=command,
-            user_id=uid, match_uid=match_uid, parse_mode="HTML",
-        )
-        await asyncio.sleep(0.05)  # stay far below Telegram's broadcast limit
-    return out
 
 
 async def daily_sync(context):
@@ -67,7 +54,7 @@ async def check_reminders(context: ContextTypes.DEFAULT_TYPE):
     if not users:
         return
     now = matches.now_local()
-    events = await asyncio.to_thread(matches.upcoming)
+    events = await asyncio.to_thread(matches.upcoming)  # cache only
     horizon = max(settings.REMINDER_MINUTES)
 
     last, last_loaded = None, False
@@ -77,9 +64,6 @@ async def check_reminders(context: ContextTypes.DEFAULT_TYPE):
         due = _due(ev, now)
         if due is None:
             continue
-# فقط اگر نزدیک ساعت بازی هستیم force کن، وگرنه از کش بخوان
-        mins_to_kick = (ev["local_dt"] - now).total_seconds() / 60
-        fresh = await asyncio.to_thread(matches.upcoming, mins_to_kick <= 120)
         alert_type = f"{due}m"
         kickoff = _kickoff_key(ev)
         pending = [u for u in users if db.alert_pending(ev["uid"], alert_type, kickoff, u)]
@@ -100,12 +84,16 @@ async def check_reminders(context: ContextTypes.DEFAULT_TYPE):
             due, last, ev, now, settings.HIDE_LAST_RESULT_WITHIN_MIN,
             night_from=settings.NIGHT_FROM,
         )
-        sent = await _broadcast(
-            context, pending, text, kind="alert", command="match_alert", match_uid=ev["uid"]
+        sent = await broadcast_tracked(
+            context, pending, text, kind="alert", command="match_alert",
+            match_uid=ev["uid"], parse_mode="HTML",
         )
         for uid, ok in sent.items():
             if ok:
                 db.mark_alert_sent(ev["uid"], alert_type, kickoff, uid)
+        await report_delivery(
+            context, settings.ADMIN_ID, f"یادآوری {due} دقیقه‌ای: {ev['summary']}", sent,
+        )
         logger.info("هشدار %s برای %d/%d کاربر ارسال شد: %s",
                     alert_type, sum(sent.values()), len(sent), ev["summary"])
 
@@ -138,13 +126,16 @@ async def check_results(context: ContextTypes.DEFAULT_TYPE):
             kickoff = _kickoff_key(ev)
             pending = [u for u in users if db.alert_pending(uid, "result", kickoff, u)]
             if pending:
-                sent = await _broadcast(
+                sent = await broadcast_tracked(
                     context, pending, status.result_message(ev, now),
-                    kind="alert", command="match_result", match_uid=uid,
+                    kind="alert", command="match_result", match_uid=uid, parse_mode="HTML",
                 )
                 for u, ok in sent.items():
                     if ok:
                         db.mark_alert_sent(uid, "result", kickoff, u)
+                await report_delivery(
+                    context, settings.ADMIN_ID, f"نتیجه‌ی بازی: {ev['summary']}", sent,
+                )
                 if not all(sent.values()):
                     continue  # keep watching: the next tick retries only the failed users
                 logger.info("نتیجه‌ی بازی ارسال شد: %s", ev["summary"])
@@ -189,5 +180,8 @@ async def _auto_status(context, users: List[int], events: list, now: datetime) -
     )
     for uid in targets:
         _auto_attempt[uid] = now
-    sent = await _broadcast(context, targets, text, kind="status", command="auto_status")
+    sent = await broadcast_tracked(
+        context, targets, text, kind="status", command="auto_status", parse_mode="HTML",
+    )
+    await report_delivery(context, settings.ADMIN_ID, "وضعیت خودکار بازی بعدی", sent)
     logger.info("وضعیت خودکار برای %d/%d کاربر ارسال شد.", sum(sent.values()), len(sent))
