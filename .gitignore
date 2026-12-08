@@ -25,3 +25,4 @@ __pycache__/
 .github/copilot-instructions.md
 graphify-out/GRAPH_TREE.html
 graphify-out/cache/stat-index.json
+graphify-out/cache/ast/*

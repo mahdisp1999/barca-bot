@@ -44,13 +44,20 @@ def _outcome(gf: int, ga: int, team: str) -> tuple:
 
 
 
-def _days_ago(kickoff: datetime, now: datetime) -> str:
+def _days_ago(kickoff: datetime, now: datetime, night_from: Optional[time] = None) -> str:
+    """Relative day word for a finished match.
+
+    Reuses the shared day/night word tables from ``fmt`` (lines 20-27):
+    - 0..2 days ago today / yesterday / the-day-before-yesterday (امروز / دیروز / پریروز)
+    - If it kicked off in the night (>= `night_from`), امشب / دیشب / پریشب
+    """
     days = (now.date() - kickoff.date()).days
-    if days <= 0:
-        return "امروز"
-    if days == 1:
-        return "دیروز"
-    return f"{fmt.fa_digits(days)} روز پیش"
+
+    # Matches that started after the night threshold use the night word table.
+    if night_from is not None and kickoff.time() >= night_from:
+        return fmt._NIGHT_WORDS.get(days, "")
+
+    return fmt._DAY_WORDS.get(days, f"{fmt.fa_digits(abs(days))} روز پیش")
 
 
 def _stadium_line(ev: dict) -> str:
@@ -113,16 +120,16 @@ def result_block(ev: dict, now: datetime,
 
 def _near_title(local: datetime, now: datetime, night_from: Optional[time],
                 minutes: float) -> str:
-    """عنوان حالت هیجانی: «امشب بارسا میدون داره!» یا، اگر کمتر از یک ساعت مانده، شمارش معکوس."""
+    """عنوان حالت هیجانی: «امشب بارسا می‌ره تو زمین!» یا، اگر کمتر از یک ساعت مانده، شمارش معکوس."""
     if minutes < 60:
         left = fmt.fa_digits(max(round(minutes), 1))
-        return f"🚨 <b>فقط {left} دقیقه‌ی دیگه بازی بارسا شروع میشه!</b>"
+        return f"🚨 <b>فقط {left} دقیقه‌ی دیگه مونده تا شروع بازی بارسا!</b>"
     # برچسب مثل «امشب» یا «فردا - ۰۰:۳۰ بامداد، امشب»؛ کلمه‌ی آخر را برمی‌داریم
     label = fmt.day_label(local, now, night_from) if night_from else ""
     word = label.split("، ")[-1] if label else ""
     if not word:
-        return "🔥 <b>بازیکنای بارسا به‌زودی وارد زمین میشن!</b>"
-    return f"🔥 <b>{word} بارسا به میدان می‌رود!</b>"
+        return "‼️ <b>بچه‌های بارسا تا چند لحظه‌ی دیگه می‌رن تو زمین!</b>"
+    return f"🔥 <b>{word} بارسا می‌ره تو زمین که یه بازی حسابی ببینیم!</b>"
 
 
 def _near_next_block(ev: dict, now: datetime, night_from: Optional[time],
@@ -134,12 +141,14 @@ def _near_next_block(ev: dict, now: datetime, night_from: Optional[time],
     lines = [
         _near_title(ev["local_dt"], now, night_from, minutes),
         "",
-        f"🆚 {esc(opponent)} | {place}",
-        f"🏆 {esc(names.competition_fa(ev['competition']))}",
-        f"⏰ ساعت {clock} به وقت ایران",
+        f"🆚 <b>{esc(opponent)}</b> | {place}",
+        f"🏆 <b>{esc(names.competition_fa(ev['competition']))}</b>",
+        f"⏰ ساعت <b>{clock}</b> به وقت ایران",
     ]
     if minutes >= 60:
-        lines.append(f"⏳ {_short_remaining(ev['local_dt'] - now)} تا سوت شروع")
+        lines.append(
+            f"⏳ <b>{_short_remaining(ev['local_dt'] - now)}</b> تا سوت شروع"
+        )
     return "\n".join(lines)
 
 
@@ -161,17 +170,25 @@ def next_block(ev: dict, now: datetime, night_from: Optional[time] = None) -> st
         f"({fmt.gregorian_date_str(local.date())})"
     )
 
-    return "\n".join([
+    lines = [
         "🔜 <b>بازی بعدی:</b>",
         f"🏆 رقابت: {esc(names.competition_fa(ev['competition']))}",
         f"⚔️ حریف: {opponent} - {side}",
-        # f"🏟️ ورزشگاه: {_stadium_line(ev)}",
+    ]
+
+    # خط ورزشگاه فقط وقتی چاپ می‌شود که داده‌ای برای آن وجود داشته باشد.
+    venue = _stadium_line(ev)
+    if venue:
+        lines.append(f"🏟️ ورزشگاه: {venue}")
+
+    lines.extend([
         date_line,
         # The bot is for Iranian users, so the local time is always labelled "Iran time".
         f"⏰ ساعت: حدود ساعت {fmt.fa_digits(f'{local:%H:%M}')} به وقت ایران "
         f"({fmt.fa_digits(f'{utc:%H:%M}')} به وقت جهانی UTC)",
         f"⏳ {fmt.format_remaining_time(local - now)}{day}",
     ])
+    return "\n".join(lines)
 
 
 def _too_close(nxt: Optional[dict], now: datetime, window: Optional[int]) -> bool:
@@ -203,7 +220,7 @@ def result_message(ev: dict, now: datetime) -> str:
 
 def _reminder_label(minutes: int) -> str:
     if minutes % 60 == 0 and minutes < 120:
-        return f"⏰ <b>{fmt.fa_digits(minutes // 60)} ساعت تا شروع بازی!</b>"
+        return f"‼️ <b>{fmt.fa_digits(minutes // 60)} ساعت تا شروع بازی!</b>"
     return f"⏰ <b>{fmt.fa_digits(minutes)} دقیقه تا شروع بازی!</b>"
 
 

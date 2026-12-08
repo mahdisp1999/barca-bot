@@ -18,10 +18,10 @@ GREGORIAN_MONTHS = [
 # date.weekday(): Monday == 0. Index based, so it never depends on the server locale.
 WEEKDAYS = ["دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه"]
 
-# کلمه‌ی روز بر اساس فاصله‌ی روزها از امروز (0 = امروز)
-_DAY_WORDS = {0: "امروز", 1: "فردا", 2: "پس‌فردا"}
-# همان کلمه‌ها برای بازی‌ای که از ساعت «شب» به بعد شروع می‌شود
-_NIGHT_WORDS = {0: "امشب", 1: "فرداشب", 2: "پس‌فرداشب"}
+# کلمه‌ی روز بر اساس فاصله‌ی روزها از امروز (-۲ = پریروز، ۰ = امروز)
+_DAY_WORDS = {-2: "پریروز", -1: "دیروز", 0: "امروز", 1: "فردا", 2: "پس‌فردا"}
+# همان کلمه‌ها برای بازی‌ای که از ساعت «شب» به بعد شروع می‌شود (-۲ = پریشب، ۰ = امشب)
+_NIGHT_WORDS = {-2: "پریشب", -1: "دیشب", 0: "امشب", 1: "فرداشب", 2: "پس‌فرداشب"}
 # بازی‌هایی که قبل از این ساعت شروع می‌شوند (۰۰:۰۰ تا ۰۵:۵۹) هنوز جزو «شب قبل» حساب می‌شوند
 EARLY_MORNING_BEFORE_HOUR = 6
 
@@ -72,8 +72,8 @@ def gregorian_date_str(d: date) -> str:
 
 def format_remaining_time(diff: timedelta) -> str:
     """
-    >= 24h -> days + hours only   ("۱ روز و ۱۹ ساعت دیگر")
-    <  24h -> hours + minutes     ("۵ ساعت و ۱۰ دقیقه دیگر")
+    >= 24h -> days + hours only   ("۱ روز و ۱۹ ساعت دیگه")
+    <  24h -> hours + minutes     ("۵ ساعت و ۱۰ دقیقه دیگه")
     """
     total_minutes = max(int(diff.total_seconds() // 60), 0)
     days, rem = divmod(total_minutes, 24 * 60)
@@ -81,15 +81,15 @@ def format_remaining_time(diff: timedelta) -> str:
 
     if days:
         if hours:
-            return f"{fa_digits(days)} روز و {fa_digits(hours)} ساعت دیگر"
-        return f"{fa_digits(days)} روز دیگر"
+            return f"{fa_digits(days)} روز و {fa_digits(hours)} ساعت دیگه"
+        return f"{fa_digits(days)} روز دیگه"
     if hours and minutes:
-        return f"{fa_digits(hours)} ساعت و {fa_digits(minutes)} دقیقه دیگر"
+        return f"{fa_digits(hours)} ساعت و {fa_digits(minutes)} دقیقه دیگه"
     if hours:
-        return f"{fa_digits(hours)} ساعت دیگر"
+        return f"{fa_digits(hours)} ساعت دیگه "
     if minutes:
-        return f"{fa_digits(minutes)} دقیقه دیگر"
-    return "کمتر از ۱ دقیقه دیگر"
+        return f"{fa_digits(minutes)} دقیقه دیگه"
+    return "کمتر از ۱ دقیقه دیگه"
 
 
 def day_label(match_dt: datetime, now: datetime, night_from: time) -> str:
